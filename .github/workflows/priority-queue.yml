@@ -1,0 +1,58 @@
+name: priority-queue
+
+on:
+  push:
+    paths: ['data-structures/priority-queue/**', '.github/workflows/priority-queue.yml']
+  pull_request:
+    paths: ['data-structures/priority-queue/**', '.github/workflows/priority-queue.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/priority-queue
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_heap.cpp -o test_heap_san && ./test_heap_san
+          g++ $flags src/heap_demo.cpp -o heap_demo_san && ./heap_demo_san > heap_demo.out
+          diff -u tests/expected/ordered.txt heap_demo.out
+      - name: The default max-heap pitfall is caught
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/priority_queue_max_default.cpp -o priority_queue_max_default_san
+          ./priority_queue_max_default_san > pitfall.out
+          cat pitfall.out
+          grep -q "default std::priority_queue pops: 93 17 8" pitfall.out || { cat pitfall.out; exit 1; }
+          grep -q "mismatch: 93 popped first where 8 was expected" pitfall.out || { cat pitfall.out; exit 1; }
+          echo "priority_queue_max_default: caught (93 before 8)"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
