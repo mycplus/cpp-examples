@@ -1,0 +1,57 @@
+name: binary-search-tree
+
+on:
+  push:
+    paths: ['data-structures/binary-search-tree/**', '.github/workflows/binary-search-tree.yml']
+  pull_request:
+    paths: ['data-structures/binary-search-tree/**', '.github/workflows/binary-search-tree.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/binary-search-tree
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_bst.cpp -o test_bst_san && ./test_bst_san
+          g++ $flags src/bst_demo.cpp -o bst_demo_san && ./bst_demo_san > bst_demo.out
+          diff -u tests/expected/ordered.txt bst_demo.out
+      - name: The dangling set reference is a heap-use-after-free
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/dangling_set_reference.cpp -o dangling_set_reference_san
+          ! ./dangling_set_reference_san > dangling.out 2> dangling.err
+          cat dangling.out
+          grep -q "heap-use-after-free" dangling.err || { cat dangling.err; exit 1; }
+          echo "dangling_set_reference: caught (AddressSanitizer heap-use-after-free)"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
