@@ -1,0 +1,14 @@
+mistake                                        result
+a tie goes to the higher index                 test_kmeans: 1 check(s) failed
+absolute instead of squared difference         test_kmeans: 11 check(s) failed
+means not divided by the count                 test_kmeans: 763 check(s) failed
+empty cluster takes the nearest row            test_kmeans: 2 check(s) failed
+relocated row stays in its old cluster         test_kmeans: 1 check(s) failed
+tolerance not scaled by the variance           test_kmeans: 5 check(s) failed
+no final assignment                            test_kmeans: 2 check(s) failed
+stops one iteration early                      test_kmeans: 1 check(s) failed
+k-means++ weights by D, not D squared          test_kmeans: 46 check(s) failed
+k-means++ forgets earlier centres              test_kmeans: 23 check(s) failed
+CSV reader accepts a trailing word             test_kmeans: 1 check(s) failed
+
+11 of 11 mistakes caught
