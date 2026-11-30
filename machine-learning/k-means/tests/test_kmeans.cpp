@@ -64,6 +64,16 @@ void test_empty_cluster_takes_the_farthest_row()
     CHECK((r.labels == std::vector<int>{0, 0, 0, 1}));
 }
 
+void test_relocation_never_empties_the_donor()
+{
+    // Rows 0 and 1 go to centre 0, row 2 to centre 2, centre 1 is empty. The
+    // farthest row is the only member of cluster 2, so the next one is taken.
+    const km::Matrix X = make(3, 1, {0, 1, 100});
+    const km::Result r = km::lloyd(X, make(3, 1, {0, 0, 50}), 1);
+    CHECK(near(r.centers.row(0)[0], 0.0) && near(r.centers.row(1)[0], 1.0) &&
+          near(r.centers.row(2)[0], 100.0));
+}
+
 void test_stopped_early_labels_match_centres(const km::Matrix& X)
 {
     km::SplitMix64 rng(3);
@@ -179,6 +189,7 @@ int main(int argc, char** argv)
     test_worked_example();
     test_tie_goes_to_the_lower_index();
     test_empty_cluster_takes_the_farthest_row();
+    test_relocation_never_empties_the_donor();
     test_stopped_early_labels_match_centres(X);
     test_inertia_never_increases(X);
     test_stopping_rule_ignores_the_units(X);

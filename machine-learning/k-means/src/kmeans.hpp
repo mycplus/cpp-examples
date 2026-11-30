@@ -66,7 +66,9 @@ inline void assign(const Matrix& X, const Matrix& C, std::vector<int>& labels,
 }
 
 // Cluster means. An empty cluster takes the row farthest from its centre, and
-// that row leaves the cluster it was assigned to.
+// that row leaves the cluster it was assigned to. A row is only taken from a
+// cluster that keeps at least one other member, so a donation never empties a
+// cluster and every cluster ends with at least one row.
 inline Matrix update(const Matrix& X, const std::vector<int>& labels,
                      const std::vector<double>& d2min, std::size_t k)
 {
@@ -82,15 +84,18 @@ inline Matrix update(const Matrix& X, const std::vector<int>& labels,
     std::iota(far.begin(), far.end(), std::size_t{0});
     std::stable_sort(far.begin(), far.end(),
                      [&](std::size_t a, std::size_t b) { return d2min[a] > d2min[b]; });
-    std::size_t taken = 0;
+    std::vector<std::size_t> owner(labels.begin(), labels.end());
+    std::size_t position = 0;
     for (std::size_t c = 0; c < k; ++c) {
         if (counts[c] != 0) continue;
-        const std::size_t row = far[taken++];
-        const auto from = static_cast<std::size_t>(labels[row]);
+        while (counts[owner[far[position]]] <= 1) ++position;  // would empty its cluster
+        const std::size_t row = far[position++];
+        const std::size_t from = owner[row];
         for (std::size_t j = 0; j < X.cols; ++j) sums.row(from)[j] -= X.row(row)[j];
         --counts[from];
         std::copy(X.row(row), X.row(row) + X.cols, sums.row(c));
         counts[c] = 1;
+        owner[row] = c;
     }
     for (std::size_t c = 0; c < k; ++c) {
         if (counts[c] == 0) continue;
