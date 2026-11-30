@@ -1,0 +1,61 @@
+name: queue
+
+on:
+  push:
+    paths: ['data-structures/queue/**', '.github/workflows/queue.yml']
+  pull_request:
+    paths: ['data-structures/queue/**', '.github/workflows/queue.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/queue
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demos under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_queues.cpp -o tq && ./tq
+          g++ $flags src/array_queue_demo.cpp  -o dq1 && ./dq1 > /dev/null
+          g++ $flags src/linked_queue_demo.cpp -o dq2 && ./dq2 > /dev/null
+          g++ $flags src/deque_demo.cpp        -o dq3 && ./dq3 > /dev/null
+      - name: The empty std::queue pitfall is caught
+        run: |
+          # front() on an empty std::queue is undefined behaviour; libstdc++
+          # assertions turn it into a checked abort under -D_GLIBCXX_ASSERTIONS.
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -D_GLIBCXX_ASSERTIONS pitfalls/empty_std_queue.cpp -o eq
+          if ./eq > eq.out 2> eq.log; then
+            echo "empty_std_queue: expected an assertion failure, got a clean exit"; exit 1
+          fi
+          grep -q "Assertion '!this->empty()' failed" eq.log || { cat eq.log; exit 1; }
+          echo "empty_std_queue: caught (assertion)"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
