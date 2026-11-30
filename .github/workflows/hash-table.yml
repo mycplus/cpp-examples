@@ -1,0 +1,57 @@
+name: hash-table
+
+on:
+  push:
+    paths: ['data-structures/hash-table/**', '.github/workflows/hash-table.yml']
+  pull_request:
+    paths: ['data-structures/hash-table/**', '.github/workflows/hash-table.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/hash-table
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demos under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_maps.cpp -o tm && ./tm
+          g++ $flags src/chain_demo.cpp -o dc && ./dc > /dev/null
+          g++ $flags src/open_demo.cpp  -o dop && ./dop > /dev/null
+      - name: The operator[] pitfall inserts the missing key
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror pitfalls/operator_index.cpp -o oi
+          ./oi > oi.out
+          grep -q "size before the lookup: 1" oi.out || { cat oi.out; exit 1; }
+          grep -q "size after the lookup: 2" oi.out || { cat oi.out; exit 1; }
+          echo "operator_index: caught (size 1 -> 2)"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
