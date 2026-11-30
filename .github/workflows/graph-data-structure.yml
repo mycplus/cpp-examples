@@ -1,0 +1,57 @@
+name: graph-data-structure
+
+on:
+  push:
+    paths: ['data-structures/graph-data-structure/**', '.github/workflows/graph-data-structure.yml']
+  pull_request:
+    paths: ['data-structures/graph-data-structure/**', '.github/workflows/graph-data-structure.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/graph-data-structure
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_graph.cpp -o test_graph_san && ./test_graph_san
+          g++ $flags src/graph_demo.cpp -o graph_demo_san && ./graph_demo_san > graph_demo.out
+          diff -u tests/expected/ordered.txt graph_demo.out
+      - name: The dangling adjacency-list reference is a heap-use-after-free
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/dangling_list_pointer.cpp -o dangling_list_pointer_san
+          ! ./dangling_list_pointer_san > dangling.out 2> dangling.err
+          cat dangling.out
+          grep -q "heap-use-after-free" dangling.err || { cat dangling.err; exit 1; }
+          echo "dangling_list_pointer: caught (AddressSanitizer heap-use-after-free)"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
