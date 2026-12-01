@@ -1,0 +1,57 @@
+name: doubly-linked-list
+
+on:
+  push:
+    paths: ['data-structures/doubly-linked-list/**', '.github/workflows/doubly-linked-list.yml']
+  pull_request:
+    paths: ['data-structures/doubly-linked-list/**', '.github/workflows/doubly-linked-list.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/doubly-linked-list
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_list.cpp -o test_list_san && ./test_list_san
+          g++ $flags src/list_demo.cpp -o list_demo_san && ./list_demo_san > list_demo.out
+          diff -u tests/expected/ordered.txt list_demo.out
+      - name: The erased std::list iterator is a heap-use-after-free
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/erase_then_deref.cpp -o erase_then_deref_san
+          ! ./erase_then_deref_san > erase_then_deref.out 2> erase_then_deref.err
+          cat erase_then_deref.out
+          grep -q "heap-use-after-free" erase_then_deref.err || { cat erase_then_deref.err; exit 1; }
+          echo "erase_then_deref: caught (AddressSanitizer heap-use-after-free)"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
