@@ -1,0 +1,72 @@
+name: circular-buffer
+
+on:
+  push:
+    paths: ['data-structures/circular-buffer/**', '.github/workflows/circular-buffer.yml']
+  pull_request:
+    paths: ['data-structures/circular-buffer/**', '.github/workflows/circular-buffer.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/circular-buffer
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_ring.cpp -o test_ring_san && ./test_ring_san
+          g++ $flags -pthread tests/test_spsc.cpp -o test_spsc_san && ./test_spsc_san
+          g++ $flags src/ring_demo.cpp -o ring_demo_san && ./ring_demo_san > ring_demo.out
+          diff -u tests/expected/ordered.txt ring_demo.out
+
+  tsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tests/test_spsc.cpp with ThreadSanitizer
+        run: |
+          # Newer kernels randomize mmap addresses more than older TSan runtimes expect.
+          sudo sysctl vm.mmap_rnd_bits=28
+          cmake -S . -B build-tsan -DENABLE_TSAN=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build-tsan --target test_spsc_tsan
+      - name: test_spsc must be ThreadSanitizer-clean
+        run: |
+          set +e
+          TSAN_OPTIONS=halt_on_error=1 ./build-tsan/test_spsc_tsan > tsan.out 2>&1
+          rc=$?
+          set -e
+          cat tsan.out
+          test "$rc" -eq 0
+          ! grep -q "WARNING: ThreadSanitizer" tsan.out
+          echo "test_spsc: no ThreadSanitizer warnings"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
