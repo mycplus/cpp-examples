@@ -1,0 +1,77 @@
+name: avl-tree
+
+on:
+  push:
+    paths: ['data-structures/avl-tree/**', '.github/workflows/avl-tree.yml']
+  pull_request:
+    paths: ['data-structures/avl-tree/**', '.github/workflows/avl-tree.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/avl-tree
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_avl_tree.cpp -o test_avl_tree_san && ./test_avl_tree_san
+          g++ $flags src/avl_tree_demo.cpp -o avl_tree_demo_san && ./avl_tree_demo_san > avl_tree_demo.out
+          diff -u tests/expected/ordered.txt avl_tree_demo.out
+      - name: The height experiment runs clean and keeps its five-line shape
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude src/height_experiment.cpp -o height_experiment_san
+          ./height_experiment_san > height_experiment.out
+          cat height_experiment.out
+          test "$(wc -l < height_experiment.out)" -eq 5
+          grep -qF "N        bst_sorted  bst_random  avl_height  avl_bound  avl_rotations" height_experiment.out
+          grep -qF "100      99          13          6           10         93" height_experiment.out
+          grep -qF "1000     999         24          9           15         990" height_experiment.out
+          grep -qF "10000    9999        28          13          19         9986" height_experiment.out
+          grep -qF "100000   99999       38          16          24         99983" height_experiment.out
+      - name: The three C++ pitfalls print their failure lines
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/stale_height.cpp -o stale_height_san
+          ./stale_height_san > stale_height.out
+          cat stale_height.out
+          grep -qF "real height of the stale tree: 4" stale_height.out
+          grep -qF "first balance-invariant violation: key 4 has balance -2" stale_height.out
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/delete_without_rebalance.cpp -o delete_without_rebalance_san
+          ./delete_without_rebalance_san > delete_without_rebalance.out
+          cat delete_without_rebalance.out
+          grep -qF "reported height 3, real height 2" delete_without_rebalance.out
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/duplicate_keys.cpp -o duplicate_keys_san
+          ./duplicate_keys_san > duplicate_keys.out
+          cat duplicate_keys.out
+          grep -qF "inorder with duplicates: 10 10 10 20 20" duplicate_keys.out
+          echo "all C++ pitfalls: caught"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
