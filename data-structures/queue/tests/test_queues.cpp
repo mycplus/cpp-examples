@@ -1,7 +1,8 @@
 // Tests for ArrayQueue and LinkedQueue: random operations checked against
 // std::queue, the fixed-capacity RingQueue against a std::deque model,
 // wrap-then-grow order, move-only element types, empty-queue errors, and
-// destruction and clearing of a queue of a million nodes.
+// destruction and clearing of a queue of a million nodes, and moved-from
+// queues that stay empty and usable.
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -273,6 +274,48 @@ static void linked_queue_move()
     CHECK(b.empty() && b.size() == 0);          // NOLINT
 }
 
+static void array_queue_move()
+{
+    ArrayQueue<int> a;
+    for (int i = 0; i < 100; ++i)
+        a.push(i);
+    a.pop();                                    // head no longer at slot 0
+    ArrayQueue<int> b(std::move(a));
+    CHECK(a.empty() && a.size() == 0);          // NOLINT: moved-from is valid
+    CHECK(b.size() == 99 && b.front() == 1);
+    a.push(7);                                  // must regrow from an empty buffer
+    CHECK(a.size() == 1 && a.front() == 7);
+
+    ArrayQueue<int> c;
+    c.push(-1);
+    c = std::move(b);
+    CHECK(c.size() == 99 && c.front() == 1);
+    CHECK(b.empty() && b.size() == 0);          // NOLINT
+    for (int i = 0; i < 10; ++i)
+        b.push(i);
+    CHECK(b.size() == 10 && b.pop() == 0);
+
+    ArrayQueue<int> d(c);                       // copies stay independent
+    CHECK(d.pop() == 1 && c.front() == 1);
+}
+
+static void ring_queue_move()
+{
+    RingQueue<int> a(4);
+    a.push(1);
+    a.push(2);
+    RingQueue<int> b(std::move(a));
+    CHECK(a.empty() && a.size() == 0);          // NOLINT: moved-from is valid
+    CHECK(a.capacity() == 0 && a.full());       // NOLINT
+    CHECK(!a.push(3));                          // NOLINT: refused, no % 0
+    CHECK(b.size() == 2 && b.front() == 1 && b.capacity() == 4);
+
+    RingQueue<int> c(1);
+    c = std::move(b);
+    CHECK(c.size() == 2 && c.pop() == 1);
+    CHECK(b.empty() && b.capacity() == 0);      // NOLINT
+}
+
 int main()
 {
     differential_against_std_queue<ArrayQueue<int>>();
@@ -293,6 +336,8 @@ int main()
     empty_queue_errors(ring_queue, "RingQueue");
     linked_queue_large();
     linked_queue_move();
+    array_queue_move();
+    ring_queue_move();
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";
         return EXIT_FAILURE;

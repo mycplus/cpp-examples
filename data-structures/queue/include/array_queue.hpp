@@ -14,6 +14,26 @@ class ArrayQueue {
 public:
     ArrayQueue() : buffer_(kInitialCapacity) {}
 
+    ArrayQueue(const ArrayQueue&) = default;
+    ArrayQueue& operator=(const ArrayQueue&) = default;
+
+    // A moved-from queue is left empty and usable. The implicit move would
+    // empty the vector but keep the old count, so empty() would lie.
+    ArrayQueue(ArrayQueue&& other) noexcept
+        : buffer_(std::exchange(other.buffer_, {})),
+          head_(std::exchange(other.head_, 0)),
+          count_(std::exchange(other.count_, 0)) {}
+
+    ArrayQueue& operator=(ArrayQueue&& other) noexcept
+    {
+        if (this != &other) {
+            buffer_ = std::exchange(other.buffer_, {});
+            head_ = std::exchange(other.head_, 0);
+            count_ = std::exchange(other.count_, 0);
+        }
+        return *this;
+    }
+
     void push(const T& value)
     {
         ensure_room();
@@ -76,7 +96,9 @@ private:
     {
         if (count_ < buffer_.size())
             return;
-        std::vector<T> grown(buffer_.size() * 2);
+        const std::size_t new_capacity =
+            buffer_.empty() ? kInitialCapacity : buffer_.size() * 2;
+        std::vector<T> grown(new_capacity);
         for (std::size_t i = 0; i < count_; ++i)
             grown[i] = std::move(buffer_[slot(i)]);
         buffer_ = std::move(grown);

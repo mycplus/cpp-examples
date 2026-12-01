@@ -15,6 +15,26 @@ class RingQueue {
 public:
     explicit RingQueue(std::size_t capacity) : slots_(capacity) {}
 
+    RingQueue(const RingQueue&) = default;
+    RingQueue& operator=(const RingQueue&) = default;
+
+    // A moved-from ring is left empty with capacity 0, so it reports full and
+    // refuses pushes instead of keeping a stale count over an empty vector.
+    RingQueue(RingQueue&& other) noexcept
+        : slots_(std::exchange(other.slots_, {})),
+          head_(std::exchange(other.head_, 0)),
+          count_(std::exchange(other.count_, 0)) {}
+
+    RingQueue& operator=(RingQueue&& other) noexcept
+    {
+        if (this != &other) {
+            slots_ = std::exchange(other.slots_, {});
+            head_ = std::exchange(other.head_, 0);
+            count_ = std::exchange(other.count_, 0);
+        }
+        return *this;
+    }
+
     bool push(const T& value)
     {
         if (full())
