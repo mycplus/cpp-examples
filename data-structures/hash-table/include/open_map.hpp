@@ -1,6 +1,8 @@
 // open_map.hpp - OpenMap<K, V, Hash>: a hash map that resolves collisions by
 // open addressing with linear probing and tombstones. Slots start at 8 and
 // double when the next insert would push live entries / capacity above 0.75.
+// Tombstones count toward the same threshold: when live entries plus
+// tombstones would pass it, the table is rebuilt at the same size.
 // A removed slot becomes a tombstone, never an empty slot: an insert may reuse
 // the first tombstone it meets, a lookup stops only at an empty slot, and a
 // rehash drops every tombstone.
@@ -152,10 +154,14 @@ private:
         }
         // The contract, in integer arithmetic: grow before inserting a new key
         // when the insert would push live entries / capacity above 0.75.
-        if (size_ + 1 > (capacity() * 3) / 4)
+        // Tombstones count toward the threshold too: double when the live
+        // entries need it, otherwise rebuild at the same size to drop them.
+        const std::size_t limit = (capacity() * 3) / 4;
+        if (size_ + 1 > limit)
             rehash(capacity() * 2);
-        // Tombstones can fill every slot without raising the live load, so
-        // double as well when the probe finds no empty slot at all.
+        else if (size_ + tombstones_ + 1 > limit)
+            rehash(capacity());
+        // With tombstones counted this cannot fail; the loop is a safety net.
         std::size_t target = 0;
         while (!find_insert_slot(key, target))
             rehash(capacity() * 2);

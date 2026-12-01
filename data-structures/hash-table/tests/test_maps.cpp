@@ -316,8 +316,9 @@ void tombstone_correctness()
     CHECK(!growing.contains(3));
     CHECK(!growing.contains(102));
 
-    // Tombstones can fill every slot without raising the live load. The insert
-    // must notice the full probe and rehash instead of wrapping forever.
+    // Tombstones count toward the threshold: with 7 live entries and 5
+    // tombstones in 16 slots, a new key would make 13 > 12, so the table is
+    // rebuilt at the same size and the tombstones are dropped.
     OpenMap<int, int> crowded;
     for (int key = 0; key < 12; ++key)
         crowded.put(key, key);
@@ -327,22 +328,39 @@ void tombstone_correctness()
         CHECK(crowded.remove(key));
     CHECK(crowded.size() == 7);
     CHECK(crowded.tombstones() == 5);
-    for (int key = 28; key < 32; ++key)
-        crowded.put(key, key);
-    CHECK(crowded.size() == 11);
+    crowded.put(28, 28);
+    CHECK(crowded.size() == 8);
     CHECK(crowded.capacity() == 16);
-    CHECK(crowded.tombstones() == 5);
-    crowded.put(32, 32);
-    CHECK(crowded.size() == 12);
-    CHECK(crowded.capacity() == 32);
     CHECK(crowded.tombstones() == 0);
-    const int crowded_keys[] = {5, 6, 7, 8, 9, 10, 11, 28, 29, 30, 31, 32};
+    for (int key = 29; key < 33; ++key)
+        crowded.put(key, key);
+    CHECK(crowded.size() == 12);
+    CHECK(crowded.capacity() == 16);
+    crowded.put(33, 33);
+    CHECK(crowded.size() == 13);
+    CHECK(crowded.capacity() == 32);
+    const int crowded_keys[] = {5, 6, 7, 8, 9, 10, 11, 28, 29, 30, 31, 32, 33};
     for (const int key : crowded_keys) {
         const std::optional<int> value = crowded.get(key);
         CHECK(value.has_value() && *value == key);
     }
     for (int key = 0; key < 5; ++key)
         CHECK(!crowded.contains(key));
+
+    // Removing one key and inserting a different one, 10,000 times at a fixed
+    // live count, keeps live entries plus tombstones at or under 3/4, so an
+    // empty slot always ends a probe.
+    OpenMap<int, int> churn;
+    for (int key = 0; key < 5; ++key)
+        churn.put(key, key);
+    for (int key = 5; key < 10005; ++key) {
+        CHECK(churn.remove(key - 5));
+        churn.put(key, key);
+        CHECK((churn.size() + churn.tombstones()) * 4 <= churn.capacity() * 3);
+    }
+    CHECK(churn.capacity() == 8);
+    CHECK(churn.size() == 5);
+    CHECK(!churn.contains(0));
 }
 
 void resize_correctness()
