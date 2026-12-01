@@ -1,0 +1,94 @@
+name: red-black-tree
+
+on:
+  push:
+    paths: ['data-structures/red-black-tree/**', '.github/workflows/red-black-tree.yml']
+  pull_request:
+    paths: ['data-structures/red-black-tree/**', '.github/workflows/red-black-tree.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/red-black-tree
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_red_black_tree.cpp -o test_red_black_tree_san && ./test_red_black_tree_san
+          g++ $flags src/red_black_tree_demo.cpp -o red_black_tree_demo_san && ./red_black_tree_demo_san > red_black_tree_demo.out
+          diff -u tests/expected/ordered.txt red_black_tree_demo.out
+      - name: The height experiment runs clean and keeps its nine-line shape
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude src/height_experiment.cpp -o height_experiment_san
+          ./height_experiment_san > height_experiment.out
+          cat height_experiment.out
+          test "$(wc -l < height_experiment.out)" -eq 9
+          grep -qF "N        order   rb_height  rb_rotations  avl_height  avl_rotations" height_experiment.out
+          grep -qF "100      sorted  10         89            6           93" height_experiment.out
+          grep -qF "100      random  7          65            7           74" height_experiment.out
+          grep -qF "1000     sorted  16         983           9           990" height_experiment.out
+          grep -qF "1000     random  11         572           11          691" height_experiment.out
+          grep -qF "10000    sorted  23         9976          13          9986" height_experiment.out
+          grep -qF "10000    random  15         5898          15          7130" height_experiment.out
+          grep -qF "100000   sorted  30         99969         16          99983" height_experiment.out
+          grep -qF "100000   random  19         58838         19          70221" height_experiment.out
+      - name: The map comparison experiment runs clean and keeps its six-line shape
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude src/map_compare.cpp -o map_compare_san
+          ./map_compare_san > map_compare.out
+          cat map_compare.out
+          test "$(wc -l < map_compare.out)" -eq 6
+          grep -qF "std::map and the red-black tree, sorted insertion, lookup comparisons" map_compare.out
+          grep -qF "N        map_build_cmp  map_lookup_cmp  rb_build_cmp  rb_lookup_cmp" map_compare.out
+          echo "the std::map columns are libstdc++ comparator call totals and are captured, not asserted"
+      - name: The three C++ pitfalls print their failure lines
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/red_root_after_insert.cpp -o red_root_after_insert_san
+          ./red_root_after_insert_san > red_root_after_insert.out
+          cat red_root_after_insert.out
+          grep -qF "correct fixup after 10, 20, 30, 40: root 20, height 2, root colour black" red_root_after_insert.out
+          grep -qF "missing root-black line after 10, 20, 30, 40: root 20, height 2, root colour red" red_root_after_insert.out
+          grep -qF "violated property: the root of a red-black tree must be black" red_root_after_insert.out
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/uncle_ignored.cpp -o uncle_ignored_san
+          ./uncle_ignored_san > uncle_ignored.out
+          cat uncle_ignored.out
+          grep -qF "first red-red violation: parent 20 has red child 10" uncle_ignored.out
+          grep -qF "violated property: a red node must have two black children" uncle_ignored.out
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/delete_fixup_missing.cpp -o delete_fixup_missing_san
+          ./delete_fixup_missing_san > delete_fixup_missing.out
+          cat delete_fixup_missing.out
+          grep -qF "black height on the left root-to-nil path: 0" delete_fixup_missing.out
+          grep -qF "black height on the right root-to-nil path: 1" delete_fixup_missing.out
+          grep -qF "violated property: equal black height on every root-to-nil path" delete_fixup_missing.out
+          echo "all C++ pitfalls: caught"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
