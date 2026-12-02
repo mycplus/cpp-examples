@@ -1,0 +1,84 @@
+name: segment-tree-fenwick-tree
+
+on:
+  push:
+    paths: ['data-structures/segment-tree-fenwick-tree/**', '.github/workflows/segment-tree-fenwick-tree.yml']
+  pull_request:
+    paths: ['data-structures/segment-tree-fenwick-tree/**', '.github/workflows/segment-tree-fenwick-tree.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/segment-tree-fenwick-tree
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_range_sum.cpp -o test_range_sum_san && ./test_range_sum_san
+          g++ $flags src/range_sum_demo.cpp -o range_sum_demo_san && ./range_sum_demo_san > range_sum_demo.out
+          diff -u tests/expected/ordered.txt range_sum_demo.out
+      - name: The mixed workload runs clean, the checksums agree and the table keeps its shape
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude src/workload_experiment.cpp -o workload_experiment_san
+          ./workload_experiment_san > workload_experiment.out
+          cat workload_experiment.out
+          test "$(wc -l < workload_experiment.out)" -eq 5
+          grep -qF "mixed workload: N=100000 M=20000 updates=2000 queries=18000" workload_experiment.out
+          grep -qF "structure        build_ms  workload_ms  ops_per_second  checksum" workload_experiment.out
+          grep -qE '^prefix rebuild +[0-9]+\.[0-9]{3} +[0-9]+\.[0-9]{3} +[0-9]+ +303214309122$' workload_experiment.out
+          grep -qE '^Fenwick +[0-9]+\.[0-9]{3} +[0-9]+\.[0-9]{3} +[0-9]+ +303214309122$' workload_experiment.out
+          grep -qE '^segment tree +[0-9]+\.[0-9]{3} +[0-9]+\.[0-9]{3} +[0-9]+ +303214309122$' workload_experiment.out
+          test "$(awk 'NR > 2 { print $NF }' workload_experiment.out | sort -u | wc -l)" -eq 1
+          echo "the three query checksums are equal and deterministic: 303214309122"
+      - name: The three C++ pitfalls print their failure lines
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/fenwick_wrong_lowbit.cpp -o fenwick_wrong_lowbit_san
+          ./fenwick_wrong_lowbit_san > fenwick_wrong_lowbit.out
+          cat fenwick_wrong_lowbit.out
+          grep -qF "wrong lowbit sum 0..7 after updates at 2 and 6: 36" fenwick_wrong_lowbit.out
+          grep -qF "wrong lowbit sum 0..3 after updates at 2 and 6: 10" fenwick_wrong_lowbit.out
+          grep -qF "violated invariant: the update walk must follow i + (i & -i)" fenwick_wrong_lowbit.out
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/segment_tree_wrong_child.cpp -o segment_tree_wrong_child_san
+          ./segment_tree_wrong_child_san > segment_tree_wrong_child.out
+          cat segment_tree_wrong_child.out
+          grep -qF "correct sum 2..5: 18" segment_tree_wrong_child.out
+          grep -qF "wrong right-child sum 2..5: 25" segment_tree_wrong_child.out
+          grep -qF "violated invariant: the right child range must start at mid + 1" segment_tree_wrong_child.out
+          g++ -std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all pitfalls/prefix_update_forgets_suffix.cpp -o prefix_update_forgets_suffix_san
+          ./prefix_update_forgets_suffix_san > prefix_update_forgets_suffix.out
+          cat prefix_update_forgets_suffix.out
+          grep -qF "stale sum 3..7: 20" prefix_update_forgets_suffix.out
+          grep -qF "correct sum 3..7 after the suffix rebuild: 30" prefix_update_forgets_suffix.out
+          grep -qF "violated invariant: every prefix entry after the updated index must grow by the delta" prefix_update_forgets_suffix.out
+          echo "all C++ pitfalls: caught"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
