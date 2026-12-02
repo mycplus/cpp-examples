@@ -1,0 +1,103 @@
+name: skip-list
+
+on:
+  push:
+    paths: ['data-structures/skip-list/**', '.github/workflows/skip-list.yml']
+  pull_request:
+    paths: ['data-structures/skip-list/**', '.github/workflows/skip-list.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/skip-list
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_skip_list.cpp -o test_skip_list_san && ./test_skip_list_san
+          g++ $flags src/skip_list_demo.cpp -o skip_list_demo_san && ./skip_list_demo_san > skip_list_demo.out
+          diff -u tests/expected/ordered.txt skip_list_demo.out
+      - name: The level distribution keeps its 12 rows and its measured and theory columns
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags src/level_experiment.cpp -o level_experiment_san
+          ./level_experiment_san > level_experiment.out
+          cat level_experiment.out
+          test "$(wc -l < level_experiment.out)" -eq 13
+          grep -qF "level distribution: N=100000, p=0.25, max level 32" level_experiment.out
+          grep -qF "level  nodes    measured  theory" level_experiment.out
+          grep -qxF "1      100000   1.000000  1.000000" level_experiment.out
+          grep -qxF "2      25248    0.252480  0.250000" level_experiment.out
+          grep -qxF "3      6266     0.062660  0.062500" level_experiment.out
+          grep -qxF "4      1550     0.015500  0.015625" level_experiment.out
+          grep -qxF "5      390      0.003900  0.003906" level_experiment.out
+          grep -qxF "6      92       0.000920  0.000977" level_experiment.out
+          grep -qxF "7      24       0.000240  0.000244" level_experiment.out
+          grep -qxF "8      10       0.000100  0.000061" level_experiment.out
+          grep -qxF "9      1        0.000010  0.000015" level_experiment.out
+          grep -qxF "10     0        0.000000  0.000004" level_experiment.out
+          grep -qxF "11     0        0.000000  0.000001" level_experiment.out
+          grep -qxF "12     0        0.000000  0.000000" level_experiment.out
+          echo "the six-decimal level table is deterministic: 25248/6266/1550 at levels 2 to 4"
+      - name: The lookup table keeps its 3 rows, and skip_cmp and avl_cmp are the C values
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags src/lookup_experiment.cpp -o lookup_experiment_san
+          ./lookup_experiment_san > lookup_experiment.out
+          cat lookup_experiment.out
+          test "$(wc -l < lookup_experiment.out)" -eq 5
+          grep -qF "lookups: every key searched once" lookup_experiment.out
+          grep -qF "N        skip_cmp  avl_cmp  skip_max_level  avl_height" lookup_experiment.out
+          grep -qxF "1000     17.873    8.987    5               9" lookup_experiment.out
+          grep -qxF "10000    23.173    12.363   8               13" lookup_experiment.out
+          grep -qxF "100000   29.906    15.689   9               16" lookup_experiment.out
+          echo "the lookup table is deterministic: skip 17.873/23.173/29.906 against AVL 8.987/12.363/15.689"
+      - name: The two C++ pitfalls print their failure lines
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags pitfalls/stale_forward_pointer.cpp -o stale_forward_pointer_san
+          ./stale_forward_pointer_san > stale_forward_pointer.out
+          cat stale_forward_pointer.out
+          grep -qF "correct inorder: 1 2 3 4 5" stale_forward_pointer.out
+          grep -qF "buggy inorder: 1 2 3 5" stale_forward_pointer.out
+          grep -qF "correct search 4 -> true, buggy search 4 -> false" stale_forward_pointer.out
+          grep -qF "violated invariant: every level must relink the predecessor to the new node" stale_forward_pointer.out
+          g++ $flags pitfalls/duplicate_insert.cpp -o duplicate_insert_san
+          ./duplicate_insert_san > duplicate_insert.out
+          cat duplicate_insert.out
+          grep -qF "correct inorder: 1 2 3" duplicate_insert.out
+          grep -qF "buggy inorder: 1 2 2 3" duplicate_insert.out
+          grep -qF "correct size: 3, buggy size: 4" duplicate_insert.out
+          grep -qF "violated invariant: insert must reject a key that is already present" duplicate_insert.out
+          echo "both C++ pitfalls: caught"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
