@@ -43,7 +43,7 @@ jobs:
           g++ $flags src/level_experiment.cpp -o level_experiment_san
           ./level_experiment_san > level_experiment.out
           cat level_experiment.out
-          test "$(wc -l < level_experiment.out)" -eq 13
+          test "$(wc -l < level_experiment.out)" -eq 14
           grep -qF "level distribution: N=100000, p=0.25, max level 32" level_experiment.out
           grep -qF "level  nodes    measured  theory" level_experiment.out
           grep -qxF "1      100000   1.000000  1.000000" level_experiment.out
