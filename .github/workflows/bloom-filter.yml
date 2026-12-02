@@ -1,0 +1,93 @@
+name: bloom-filter
+
+on:
+  push:
+    paths: ['data-structures/bloom-filter/**', '.github/workflows/bloom-filter.yml']
+  pull_request:
+    paths: ['data-structures/bloom-filter/**', '.github/workflows/bloom-filter.yml']
+
+defaults:
+  run:
+    working-directory: data-structures/bloom-filter
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        std: [17, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.std }} -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings are errors)
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests and demo under ASan and UBSan
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags tests/test_bloom_filter.cpp -o test_bloom_filter_san && ./test_bloom_filter_san
+          g++ $flags src/bloom_filter_demo.cpp -o bloom_filter_demo_san && ./bloom_filter_demo_san > bloom_filter_demo.out
+          diff -u tests/expected/ordered.txt bloom_filter_demo.out
+
+      - name: The false-positive table keeps its 14 lines and its measured and theory columns
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags src/fpr_experiment.cpp -o fpr_experiment_san
+          ./fpr_experiment_san > fpr_experiment.out
+          cat fpr_experiment.out
+          test "$(wc -l < fpr_experiment.out)" -eq 14
+          grep -qxF "false positives: N=100000 inserted, Q=100000 absent queries" fpr_experiment.out
+          grep -qxF "bits/key  k   measured  theory    ratio" fpr_experiment.out
+          grep -qxF "4         3   0.147580  0.146892  1.005" fpr_experiment.out
+          grep -qxF "8         6   0.021760  0.021577  1.008" fpr_experiment.out
+          grep -qxF "12        8   0.003310  0.003142  1.053" fpr_experiment.out
+          grep -qxF "16        11  0.000470  0.000459  1.025" fpr_experiment.out
+          grep -qxF "8         1   0.115280  0.117503  0.981" fpr_experiment.out
+          grep -qxF "8         2   0.048220  0.048929  0.986" fpr_experiment.out
+          grep -qxF "8         3   0.031630  0.030579  1.034" fpr_experiment.out
+          grep -qxF "8         4   0.024660  0.023969  1.029" fpr_experiment.out
+          grep -qxF "8         5   0.021890  0.021679  1.010" fpr_experiment.out
+          grep -qxF "8         6   0.021760  0.021577  1.008" fpr_experiment.out
+          grep -qxF "8         7   0.022860  0.022930  0.997" fpr_experiment.out
+          grep -qxF "8         8   0.026010  0.025492  1.020" fpr_experiment.out
+          echo "the false-positive table is deterministic: 14758/2176/331/47 measured at 4/8/12/16 bits per key, and the k sweep bottoms at 2176 false positives at k=6 before rising to 2601 at k=8"
+
+      - name: The two C++ pitfalls print their failure lines
+        run: |
+          flags="-std=c++17 -Wall -Wextra -pedantic -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude"
+          g++ $flags pitfalls/even_step_hash.cpp -o even_step_hash_san
+          ./even_step_hash_san > even_step_hash.out
+          cat even_step_hash.out
+          grep -qxF "reachable bit indexes for key 0: correct 1048576, buggy 524288 of 1048576" even_step_hash.out
+          grep -qxF "set bits: correct 58301, buggy 58325 of 1048576" even_step_hash.out
+          grep -qxF "measured false positive rate: correct 0.000172, buggy 0.000168" even_step_hash.out
+          grep -qF "violated invariant: an even step keeps every key in one parity class, so half the bit space is unreachable" even_step_hash.out
+          g++ $flags pitfalls/partial_clear.cpp -o partial_clear_san
+          ./partial_clear_san > partial_clear.out
+          cat partial_clear.out
+          grep -qxF "bit array bytes: 131072, zeroed by the buggy clear: 1" partial_clear.out
+          grep -qxF "set bits before clear: 457140" partial_clear.out
+          grep -qxF "set bits after clear: correct 0, buggy 457136" partial_clear.out
+          grep -qxF "measured false positive rate after clear: correct 0.000000, buggy 0.082493" partial_clear.out
+          grep -qF "violated invariant: clear must zero every byte of the bit array" partial_clear.out
+          echo "both C++ pitfalls: caught"
+
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build (/W4 /WX /permissive-)
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
