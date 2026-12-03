@@ -3,6 +3,8 @@
 // priority, so Compare is the ordering that puts the smallest value on top and
 // std::less is the default; std::greater turns the queue into a max-heap.
 // push() returns a stable handle that stays valid until its element is popped.
+// Handles are never reused, so a handle whose element is gone stays dead and
+// change_priority() rejects it instead of moving some other element.
 // Next to the heap array there is a parallel array with the handle of each heap
 // position and a position map from a handle to its index, so
 // change_priority() repairs the heap in O(log n) without searching for the
@@ -24,8 +26,9 @@ class PriorityQueue {
 public:
     using value_type = T;
     using size_type = std::size_t;
-    // A handle is an index into the position map. A popped handle is recycled by
-    // a later push, so a handle is valid only while its element is in the queue.
+    // A handle is an index into the position map. Handles are issued in
+    // increasing order and never reused, so a dead handle can always be told
+    // apart from a live one.
     using handle_type = std::size_t;
 
     PriorityQueue() = default;
@@ -61,7 +64,6 @@ public:
         const handle_type top = handles_.front();
         std::optional<T> value(std::move(priorities_.front()));
         positions_[top] = npos;
-        free_handles_.push_back(top);
 
         // The last element moves into the root and sifts down from there.
         T last = std::move(priorities_.back());
@@ -96,33 +98,41 @@ public:
     }
 
     // Builds the heap from priorities in O(n) by repairing down from the last
-    // parent. The queue's previous contents are discarded, so every handle
-    // returned before this call is invalid.
-    void heapify(const std::vector<T>& priorities)
+    // parent. The queue's previous contents are discarded and their handles go
+    // dead. priorities[i] gets the handle first + i, where first is the value
+    // returned, so the new handles never collide with the old ones.
+    handle_type heapify(const std::vector<T>& priorities)
     {
+        for (const handle_type handle : handles_)
+            positions_[handle] = npos;
+        const handle_type first = positions_.size();
         priorities_ = priorities;
         handles_.resize(priorities_.size());
-        positions_.resize(priorities_.size());
-        free_handles_.clear();
+        positions_.resize(first + priorities_.size(), npos);
         for (size_type position = 0; position < handles_.size(); ++position) {
-            handles_[position] = position;
-            positions_[position] = position;
+            handles_[position] = first + position;
+            positions_[first + position] = position;
         }
         for (size_type position = priorities_.size() / 2; position > 0;) {
             --position;
             sift_down(position);
         }
+        return first;
     }
 
     // Checks the heap property and the index map: every heap position names the
-    // handle that is mapped back to it, every free handle is dead, and no parent
+    // handle that is mapped back to it, every other handle is dead, and no parent
     // compares after its children. The tests call this after churn; the queue's
     // own operations do not.
     [[nodiscard]] bool valid() const
     {
         if (priorities_.size() != handles_.size())
             return false;
-        if (positions_.size() != priorities_.size() + free_handles_.size())
+        size_type live = 0;
+        for (const size_type position : positions_)
+            if (position != npos)
+                ++live;
+        if (live != priorities_.size())
             return false;
         for (size_type position = 0; position < priorities_.size(); ++position) {
             const handle_type handle = handles_[position];
@@ -132,9 +142,6 @@ public:
                 comp_(priorities_[position], priorities_[(position - 1) / 2]))
                 return false;
         }
-        for (const handle_type handle : free_handles_)
-            if (handle >= positions_.size() || positions_[handle] != npos)
-                return false;
         return true;
     }
 
@@ -144,15 +151,10 @@ public:
 private:
     static constexpr size_type npos = static_cast<size_type>(-1);
 
-    // Takes a handle from the free list when one is available, so a queue that
-    // pushes and pops keeps its position map at the high-water mark.
+    // Issues the next handle. The position map grows by one entry per push over
+    // the queue's lifetime, the price of never reusing a handle.
     handle_type acquire_handle()
     {
-        if (!free_handles_.empty()) {
-            const handle_type handle = free_handles_.back();
-            free_handles_.pop_back();
-            return handle;
-        }
         positions_.push_back(npos);
         return positions_.size() - 1;
     }
@@ -206,7 +208,6 @@ private:
     std::vector<T> priorities_;             // the heap array, 0-based
     std::vector<handle_type> handles_;      // handle of each heap position
     std::vector<size_type> positions_;      // heap position of each handle
-    std::vector<handle_type> free_handles_; // recycled handles, popped last used
     Compare comp_;
 };
 

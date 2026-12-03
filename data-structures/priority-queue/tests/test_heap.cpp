@@ -223,8 +223,8 @@ void test_invalid_handles()
     CHECK(queue.change_priority(first, 1));
     CHECK(required(queue.pop()) == 1);
 
-    // The popped element's slot is free and no push has reused it, so the
-    // handle is rejected and the queue is untouched.
+    // The popped element's handle is dead, so it is rejected and the queue is
+    // untouched.
     CHECK(!queue.change_priority(first, 9));
     CHECK(queue.size() == 1);
     CHECK(required(queue.peek()) == 3);
@@ -238,6 +238,25 @@ void test_invalid_handles()
     CHECK(!queue.change_priority(second, 9));
     CHECK(!queue.change_priority(first, 9));
     CHECK(queue.valid());
+
+    // A later push gets a new handle, so the dead ones stay dead.
+    const Handle third = queue.push(7);
+    CHECK(third != first && third != second);
+    CHECK(!queue.change_priority(first, 1));
+    CHECK(!queue.change_priority(second, 1));
+    CHECK(required(queue.peek()) == 7);
+
+    // heapify discards the old elements and numbers the new ones after every
+    // handle issued so far, so no handle from before the build reaches them.
+    const Handle base = queue.heapify({30, 10, 20});
+    CHECK(base > third);
+    CHECK(!queue.change_priority(third, 1));
+    CHECK(!queue.change_priority(first, 1));
+    CHECK(required(queue.peek()) == 10);
+    CHECK(queue.change_priority(base, 5));   // 30 becomes 5
+    CHECK(required(queue.peek()) == 5);
+    CHECK(queue.valid());
+    CHECK(drain(queue) == std::vector<int>({5, 10, 20}));
     check_empty(queue);
 }
 
